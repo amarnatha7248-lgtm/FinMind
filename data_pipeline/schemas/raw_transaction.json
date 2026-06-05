@@ -1,13 +1,14 @@
 {
   "fields": [
-    {"name": "transaction_id",   "type": "string",  "nullable": false},
-    {"name": "user_id",          "type": "string",  "nullable": false},
-    {"name": "transaction_date", "type": "string",  "nullable": false},
-    {"name": "amount",           "type": "double",  "nullable": false},
-    {"name": "currency",         "type": "string",  "nullable": true},
-    {"name": "merchant",         "type": "string",  "nullable": true},
-    {"name": "category",         "type": "string",  "nullable": true},
-    {"name": "payment_mode",     "type": "string",  "nullable": true},
-    {"name": "description",      "type": "string",  "nullable": true}
+    {"name": "transaction_id",   "type": "string",  "nullable": false, "notes": "MD5 hash of date+description+amount"},
+    {"name": "user_id",          "type": "string",  "nullable": false, "notes": "User identifier"},
+    {"name": "transaction_date", "type": "string",  "nullable": false, "notes": "YYYY-MM-DD HH:MM:SS"},
+    {"name": "amount",           "type": "double",  "nullable": false, "notes": "Always positive; see transaction_type for direction"},
+    {"name": "currency",         "type": "string",  "nullable": false, "notes": "USD"},
+    {"name": "merchant",         "type": "string",  "nullable": true,  "notes": "Cleaned merchant name extracted from description"},
+    {"name": "category",         "type": "string",  "nullable": true,  "notes": "Rule-based: Groceries, Food & Dining, Transport, etc."},
+    {"name": "payment_mode",     "type": "string",  "nullable": true,  "notes": "Zelle, ACH, Debit Card, P2P, ATM, Check, Unknown"},
+    {"name": "transaction_type", "type": "string",  "nullable": false, "notes": "credit (money in) or debit (money out)"},
+    {"name": "description",      "type": "string",  "nullable": true,  "notes": "Raw description from BofA"}
   ]
 }

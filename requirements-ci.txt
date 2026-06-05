@@ -1,0 +1,8 @@
+# Minimal dependencies for CI — only what the tests actually need.
+# Full stack (torch, pyspark, transformers) is installed locally per developer.
+pandas==2.2.2
+pdfplumber==0.11.0
+supabase==2.31.0
+python-dotenv==1.0.1
+pytest==8.2.0
+ruff==0.4.4

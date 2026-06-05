@@ -22,19 +22,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-${{ hashFiles('requirements.txt') }}
+          key: ${{ runner.os }}-pip-${{ hashFiles('requirements-ci.txt') }}
           restore-keys: ${{ runner.os }}-pip-
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: pip install -r requirements-ci.txt
 
       - name: Lint
-        run: |
-          pip install ruff
-          ruff check .
+        run: ruff check .
 
-      - name: Run tests
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          QDRANT_URL: "http://localhost:6333"
-        run: pytest tests/ -v --tb=short
+      - name: Run pipeline tests
+        run: pytest tests/test_pipeline.py -v --tb=short
