@@ -27,18 +27,37 @@ from pathlib import Path
 # Category rules — (regex pattern, category label)
 # ---------------------------------------------------------------------------
 CATEGORY_RULES: list[tuple[str, str]] = [
-    (r"wholefds|whole foods|trader joe|kroger|safeway|publix|albertsons|aldi|costco|sprouts|fresh market|food lion|wegmans|harris teeter", "Groceries"),
-    (r"mcdonald|starbucks|chipotle|subway|domino|pizza|doordash|uber eats|grubhub|instacart|chick-fil|taco bell|wendy|burger king|panera|dunkin|chilis|applebee|olive garden|red lobster|ihop|denny|waffle house|five guys", "Food & Dining"),
-    (r"uber(?! eats)|lyft|metro|transit|parking|exxon|chevron|shell|bp gas|speedway|sunoco|circle k|wawa|raceway|marathon oil|delta gas", "Transport"),
-    (r"netflix|hulu|disney\+|spotify|apple\.com/bill|amazon prime|youtube premium|hbo|paramount|peacock|sling|fubo|crunchyroll|adobe|microsoft 365|google one|dropbox|icloud", "Subscriptions"),
-    (r"amazon(?! prime)|walmart(?! supercenter food)|best buy|target|ebay|etsy|shopify|zara|h&m|nike|adidas|gap|old navy|banana republic|tj maxx|marshalls|ross|macys|nordstrom|kohls|wayfair|chewy", "Shopping"),
+    # Payments — credit card payments from checking, ATM payments (credits, not spending)
+    (r"online payment from chk|payment from chk|atm payment|payment thank you|autopay|online pmt|minimum payment|payment received|mobile payment", "Payment"),
+    # Fines & Fees — before Transport so parking tickets don't get swallowed
+    (r"prkng|cameratix|parking ticket|violation|dmv fine|toll violation|late fee|annual fee|foreign transaction fee|returned payment", "Fines & Fees"),
+    # Government fees
+    (r"rmv |rmv e-services|registry of motor|dmv |dept of motor|court|municipal|city of |county of ", "Government Fees"),
+    # Groceries — Indian/ethnic grocers added
+    (r"wholefds|whole foods|trader joe|kroger|safeway|publix|albertsons|aldi|costco|sprouts|fresh market|food lion|wegmans|harris teeter|family grocery|grocery(?! delivery)|bazaar|indian grocery|desi grocery|patel brothers|h mart|99 ranch", "Groceries"),
+    # Food & Dining — chick fil (no hyphen), biryani, local vine, besteas added
+    (r"mcdonald|starbucks|chipotle|subway|domino|pizza|doordash|uber eats|grubhub|instacart|chick.?fil|taco bell|wendy|burger king|panera|dunkin|chilis|applebee|olive garden|red lobster|ihop|denny|waffle house|five guys|besteas|boba|bubble tea|cafe|bakery|biryani|grill(?!e)|local vine|restaurant|dining|sushi|ramen|pho|curry|kebab|diner|bar and grill|sports bar", "Food & Dining"),
+    # Transport — fuel/gas stations, MBTA added
+    (r"uber(?! eats)|lyft|metro|transit|mbta|mticket|parking(?! ticket)|exxon|chevron|shell|bp gas|speedway|sunoco|circle k|wawa|raceway|marathon oil|delta gas|fuel|fuels|food and fuel|gas station", "Transport"),
+    # Subscriptions — LinkedIn, Replit, Claude, OpenAI added
+    (r"netflix|hulu|disney\+|spotify|apple\.com/bill|amazon prime|youtube premium|hbo|paramount|peacock|sling|fubo|crunchyroll|adobe|microsoft 365|google one|dropbox|icloud|linkedin|linkedinpre|replit|claude\.ai|anthropic|openai|chatgpt|github copilot|cursor|midjourney", "Subscriptions"),
+    # Shopping — Walmart variants, luxury fashion, Michaels, ON Running added
+    (r"amazon(?! prime)|wal.?mart|wm supercenter|best buy|target|ebay|etsy|shopify|zara|h&m|nike|adidas|gap|old navy|banana republic|tj maxx|marshalls|ross|macys|nordstrom|kohls|wayfair|chewy|dollar tree|dollar general|family dollar|five below|armani|tommy\.com|tommy hilfiger|calvin.?klein|ralph lauren|gucci|louis vuitton|michaels stores|michael's|thgusa|on inc|on running|off white|asos|shein|fashion nova", "Shopping"),
+    # Bills & Utilities
     (r"at&t|verizon|t-mobile|comcast|xfinity|utility|insurance|geico|progressive|state farm|allstate|nationwide|liberty mutual|duke energy|con edison|pg&e|electric|water bill|gas bill|rent|mortgage|hoa", "Bills & Utilities"),
+    # Health & Fitness
     (r"cvs|walgreens|rite aid|pharmacy|clinic|hospital|doctor|dental|vision|health|gym|fitness|planet fitness|anytime fitness|orange theory|la fitness|ymca|therapy|urgent care", "Health & Fitness"),
+    # Travel
     (r"airbnb|hotel|marriott|hilton|hyatt|ihg|wyndham|delta air|united air|american air|southwest|spirit air|frontier|expedia|booking\.com|vrbo|kayak|priceline|car rental|hertz|enterprise|avis", "Travel"),
+    # Entertainment
     (r"ticketmaster|stubhub|amc theatre|cinemark|regal|steam|playstation|xbox|nintendo|twitch|eventbrite|live nation", "Entertainment"),
-    (r"udemy|coursera|chegg|tuition|university|college|student loan|skillshare|linkedin learning|pluralsight", "Education"),
-    (r"payment thank you|autopay|online pmt|minimum payment|payment received|mobile payment", "Payment"),
+    # Education
+    (r"udemy|coursera|chegg|tuition|university|college|student loan|skillshare|pluralsight", "Education"),
+    # Services — FedEx, UPS, shipping/printing
+    (r"fedex|ups store|usps|staples|office depot|print|shipping|notary", "Services"),
+    # Cash
     (r"atm withdrawal|cash advance", "Cash"),
+    # Transfers
     (r"zelle|venmo|cash app|paypal|apple cash|google pay", "Transfer"),
 ]
 
@@ -257,12 +276,12 @@ def main() -> None:
         writer.writerows(unique_rows)
 
     # Summary
-    print(f"\n{'─'*55}")
+    print(f"\n{'-'*55}")
     print(f"  Total rows collected : {len(all_rows)}")
     print(f"  Duplicates removed   : {dupes}")
     print(f"  Unique transactions  : {len(unique_rows)}")
     print(f"  Output written to    : {output_path}")
-    print(f"{'─'*55}\n")
+    print(f"{'-'*55}\n")
 
     # Category breakdown
     from collections import Counter
@@ -275,7 +294,7 @@ def main() -> None:
     # Preview first 5
     print(f"\n  First 5 rows:")
     print(f"  {'Date':<12} {'Merchant':<28} {'Category':<20} {'Amount':>8}  {'Type'}")
-    print(f"  {'─'*80}")
+    print(f"  {'-'*80}")
     for r in unique_rows[:5]:
         date = r["transaction_date"][:10]
         print(f"  {date:<12} {r['merchant'][:26]:<28} {r['category']:<20} ${r['amount']:>7.2f}  {r['transaction_type']}")
