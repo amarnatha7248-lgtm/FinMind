@@ -15,7 +15,7 @@ Requires in .env:
 import argparse
 import os
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from collections import defaultdict
 
 import pandas as pd
@@ -95,7 +95,7 @@ def compute_user_features(df: pd.DataFrame, user_id: str) -> dict:
         "top_category_1":     top_cats[0] if len(top_cats) > 0 else None,
         "top_category_2":     top_cats[1] if len(top_cats) > 1 else None,
         "top_category_3":     top_cats[2] if len(top_cats) > 2 else None,
-        "updated_at":         datetime.utcnow().isoformat(),
+        "updated_at":         datetime.now(timezone.utc).isoformat(),
     }
 
     # Spend per category
