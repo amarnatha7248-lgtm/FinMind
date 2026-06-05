@@ -292,7 +292,7 @@ def main() -> None:
         print(f"    {cat:<22} {count:>4} txns   ${total:>9.2f}")
 
     # Preview first 5
-    print(f"\n  First 5 rows:")
+    print("\n  First 5 rows:")
     print(f"  {'Date':<12} {'Merchant':<28} {'Category':<20} {'Amount':>8}  {'Type'}")
     print(f"  {'-'*80}")
     for r in unique_rows[:5]:

@@ -6,7 +6,7 @@ day-of-week patterns, rolling averages.
 
 from pyspark.sql import SparkSession, Window
 from pyspark.sql.functions import (
-    col, avg, sum as _sum, count, dayofweek,
+    col, avg, sum as _sum, dayofweek,
     lag, datediff, when, round as _round
 )
 

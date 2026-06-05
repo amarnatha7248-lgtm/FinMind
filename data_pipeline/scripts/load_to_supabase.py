@@ -16,7 +16,6 @@ import argparse
 import os
 import sys
 from datetime import datetime, timezone
-from collections import defaultdict
 
 import pandas as pd
 from dotenv import load_dotenv
@@ -126,26 +125,26 @@ def main() -> None:
     parser.add_argument("--user_id", default="user_001")
     args = parser.parse_args()
 
-    print(f"\nConnecting to Supabase...")
+    print("\nConnecting to Supabase...")
     client = get_client()
 
     print(f"Loading {args.input}...")
     df = pd.read_csv(args.input)
     print(f"  {len(df)} rows loaded")
 
-    print(f"\nUpserting transactions...")
+    print("\nUpserting transactions...")
     count = load_transactions(df, client)
     print(f"  Done — {count} rows upserted to 'transactions' table")
 
-    print(f"\nComputing user features...")
+    print("\nComputing user features...")
     features = compute_user_features(df, args.user_id)
     print_features(features)
 
-    print(f"\nUpserting user_features...")
+    print("\nUpserting user_features...")
     client.table("user_features").upsert(features, on_conflict="user_id").execute()
     print(f"  Done — user_features row upserted for {args.user_id}")
 
-    print(f"\nAll done. P2 can now query Supabase for real spending data.\n")
+    print("\nAll done. P2 can now query Supabase for real spending data.\n")
 
 
 if __name__ == "__main__":
