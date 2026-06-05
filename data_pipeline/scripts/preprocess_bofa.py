@@ -1,9 +1,16 @@
 """
-Converts a raw Bank of America CSV export into the FinMind transaction schema.
+Converts Bank of America CSV exports (checking or credit card) into the
+FinMind transaction schema. Accepts a single file or a folder of files,
+merges them, and deduplicates.
 
-Usage:
+Usage — single file:
     python data_pipeline/scripts/preprocess_bofa.py \
-        --input  data/raw/bofa_transactions.csv \
+        --input  data/raw/bofa_jan.csv \
+        --output data/raw/transactions.csv
+
+Usage — folder of files (all CSVs merged):
+    python data_pipeline/scripts/preprocess_bofa.py \
+        --input  data/raw/ \
         --output data/raw/transactions.csv
 """
 
@@ -11,157 +18,268 @@ import argparse
 import csv
 import hashlib
 import re
+import sys
 from datetime import datetime
+from pathlib import Path
+
 
 # ---------------------------------------------------------------------------
-# Category rules — keyword in description → category
-# Add/edit these to match your own spending patterns
+# Category rules — (regex pattern, category label)
 # ---------------------------------------------------------------------------
 CATEGORY_RULES: list[tuple[str, str]] = [
-    # Food & Drink
-    (r"wholefds|whole foods|trader joe|kroger|safeway|publix|albertsons|aldi|costco|walmart|target food|sprouts", "Groceries"),
-    (r"mcdonald|starbucks|chipotle|subway|domino|pizza|doordash|uber eats|grubhub|instacart|chick-fil|taco bell|wendy|burger king|panera|dunkin", "Food & Dining"),
-    # Transport
-    (r"uber(?! eats)|lyft|metro|transit|parking|exxon|chevron|shell|bp gas|speedway|sunoco|circle k fuel", "Transport"),
-    # Streaming & Subscriptions
-    (r"netflix|hulu|disney\+|spotify|apple\.com/bill|amazon prime|youtube premium|hbo|paramount|peacock", "Subscriptions"),
-    # Shopping
-    (r"amazon(?! prime)|walmart(?! food)|best buy|target(?! food)|ebay|etsy|shopify|zara|h&m|nike|adidas", "Shopping"),
-    # Utilities & Bills
-    (r"at&t|verizon|t-mobile|comcast|xfinity|con ed|pge|duke energy|water bill|utility|insurance|geico|progressive|state farm|allstate", "Bills & Utilities"),
-    # Health
-    (r"cvs|walgreens|rite aid|pharmacy|clinic|hospital|doctor|dental|vision|health|gym|fitness|planet fitness|anytime fitness", "Health & Fitness"),
-    # Travel
-    (r"airbnb|hotel|marriott|hilton|hyatt|delta|united|american air|southwest|expedia|booking\.com|vrbo", "Travel"),
-    # Income / Transfers
-    (r"zelle from|direct deposit|payroll|ach credit|transfer from", "Income"),
-    (r"zelle to|venmo|cash app|transfer to|wire transfer", "Transfer"),
-    # Entertainment
-    (r"ticketmaster|stubhub|amc theatre|cinemark|regal|steam|playstation|xbox|nintendo|spotify", "Entertainment"),
-    # Education
-    (r"udemy|coursera|chegg|tuition|university|college|student loan", "Education"),
+    (r"wholefds|whole foods|trader joe|kroger|safeway|publix|albertsons|aldi|costco|sprouts|fresh market|food lion|wegmans|harris teeter", "Groceries"),
+    (r"mcdonald|starbucks|chipotle|subway|domino|pizza|doordash|uber eats|grubhub|instacart|chick-fil|taco bell|wendy|burger king|panera|dunkin|chilis|applebee|olive garden|red lobster|ihop|denny|waffle house|five guys", "Food & Dining"),
+    (r"uber(?! eats)|lyft|metro|transit|parking|exxon|chevron|shell|bp gas|speedway|sunoco|circle k|wawa|raceway|marathon oil|delta gas", "Transport"),
+    (r"netflix|hulu|disney\+|spotify|apple\.com/bill|amazon prime|youtube premium|hbo|paramount|peacock|sling|fubo|crunchyroll|adobe|microsoft 365|google one|dropbox|icloud", "Subscriptions"),
+    (r"amazon(?! prime)|walmart(?! supercenter food)|best buy|target|ebay|etsy|shopify|zara|h&m|nike|adidas|gap|old navy|banana republic|tj maxx|marshalls|ross|macys|nordstrom|kohls|wayfair|chewy", "Shopping"),
+    (r"at&t|verizon|t-mobile|comcast|xfinity|utility|insurance|geico|progressive|state farm|allstate|nationwide|liberty mutual|duke energy|con edison|pg&e|electric|water bill|gas bill|rent|mortgage|hoa", "Bills & Utilities"),
+    (r"cvs|walgreens|rite aid|pharmacy|clinic|hospital|doctor|dental|vision|health|gym|fitness|planet fitness|anytime fitness|orange theory|la fitness|ymca|therapy|urgent care", "Health & Fitness"),
+    (r"airbnb|hotel|marriott|hilton|hyatt|ihg|wyndham|delta air|united air|american air|southwest|spirit air|frontier|expedia|booking\.com|vrbo|kayak|priceline|car rental|hertz|enterprise|avis", "Travel"),
+    (r"ticketmaster|stubhub|amc theatre|cinemark|regal|steam|playstation|xbox|nintendo|twitch|eventbrite|live nation", "Entertainment"),
+    (r"udemy|coursera|chegg|tuition|university|college|student loan|skillshare|linkedin learning|pluralsight", "Education"),
+    (r"payment thank you|autopay|online pmt|minimum payment|payment received|mobile payment", "Payment"),
+    (r"atm withdrawal|cash advance", "Cash"),
+    (r"zelle|venmo|cash app|paypal|apple cash|google pay", "Transfer"),
 ]
 
 PAYMENT_MODE_RULES: list[tuple[str, str]] = [
     (r"zelle", "Zelle"),
-    (r"ach debit|ach credit", "ACH"),
-    (r"wire transfer", "Wire"),
-    (r"venmo|cash app", "P2P"),
-    (r"pos debit|debit card|pos purchase", "Debit Card"),
-    (r"online transfer", "Online Transfer"),
-    (r"atm withdrawal", "ATM"),
-    (r"check", "Check"),
+    (r"venmo", "Venmo"),
+    (r"cash app", "Cash App"),
+    (r"paypal", "PayPal"),
+    (r"apple (pay|cash)", "Apple Pay"),
+    (r"google pay", "Google Pay"),
+    (r"atm", "ATM"),
 ]
 
 
-def categorize(description: str) -> str:
-    desc_lower = description.lower()
-    for pattern, category in CATEGORY_RULES:
-        if re.search(pattern, desc_lower):
-            return category
+def categorize(text: str) -> str:
+    t = text.lower()
+    for pattern, label in CATEGORY_RULES:
+        if re.search(pattern, t):
+            return label
     return "Other"
 
 
-def detect_payment_mode(description: str) -> str:
-    desc_lower = description.lower()
+def detect_payment_mode(text: str) -> str:
+    t = text.lower()
     for pattern, mode in PAYMENT_MODE_RULES:
-        if re.search(pattern, desc_lower):
+        if re.search(pattern, t):
             return mode
-    return "Unknown"
+    return "Credit Card"
 
 
-def clean_merchant(description: str) -> str:
-    """Strip trailing reference numbers, location codes, and noise from BofA descriptions."""
-    merchant = re.sub(r"\s+#\w+", "", description)          # remove store numbers like #1234
-    merchant = re.sub(r"\s+\d{5,}", "", merchant)           # remove long numeric refs
-    merchant = re.sub(r"\*[A-Z0-9]+$", "", merchant)        # remove Amazon-style *AB1CD2
-    merchant = re.sub(r"\s{2,}", " ", merchant)             # collapse whitespace
-    merchant = re.sub(r"(ACH DEBIT|ACH CREDIT|POS DEBIT|ONLINE TRANSFER|ZELLE)\s+", "", merchant, flags=re.IGNORECASE)
-    return merchant.strip().title()
+def clean_merchant(raw: str) -> str:
+    m = re.sub(r"\*[A-Z0-9]+", "", raw)           # AMAZON.COM*AB1CD2 → AMAZON.COM
+    m = re.sub(r"#\s*\d+", "", m)                  # store numbers
+    m = re.sub(r"\b[A-Z]{2}\s+\d{5}(-\d{4})?\b", "", m)   # state + zip
+    m = re.sub(r"\d{3}[-.\s]\d{3}[-.\s]\d{4}", "", m)      # phone numbers
+    m = re.sub(r"\s{2,}", " ", m)
+    return m.strip().title()
 
 
-def make_transaction_id(date: str, description: str, amount: str) -> str:
-    raw = f"{date}|{description}|{amount}"
-    return "txn_" + hashlib.md5(raw.encode()).hexdigest()[:12]
+def make_id(date: str, payee: str, amount: str) -> str:
+    return "txn_" + hashlib.md5(f"{date}|{payee}|{amount}".encode()).hexdigest()[:12]
 
 
 def parse_amount(raw: str) -> tuple[float, str]:
-    """Returns (abs_amount, transaction_type)."""
     cleaned = raw.replace(",", "").replace("$", "").strip()
     value = float(cleaned)
+    # BofA credit card: negative = charge (debit), positive = credit/payment
     return abs(value), "credit" if value > 0 else "debit"
 
 
-def reformat_date(raw: str) -> str:
-    """Converts MM/DD/YYYY → YYYY-MM-DD HH:MM:SS."""
-    dt = datetime.strptime(raw.strip(), "%m/%d/%Y")
-    return dt.strftime("%Y-%m-%d 00:00:00")
+def parse_date(raw: str) -> str:
+    for fmt in ("%m/%d/%Y", "%Y-%m-%d", "%m/%d/%y"):
+        try:
+            return datetime.strptime(raw.strip(), fmt).strftime("%Y-%m-%d 00:00:00")
+        except ValueError:
+            continue
+    raise ValueError(f"Unrecognised date format: {raw!r}")
 
 
-def preprocess(input_path: str, output_path: str, user_id: str = "user_001") -> None:
-    rows_written = 0
+# ---------------------------------------------------------------------------
+# Format detection + row parsing
+# ---------------------------------------------------------------------------
+
+def detect_format(headers: list[str]) -> str:
+    """
+    Returns 'credit_card' or 'checking' based on column names.
+    BofA credit card CSV:  Posted Date, Reference Number, Payee, Address, Amount
+    BofA checking CSV:     Date, Description, Amount, Running Bal.
+    """
+    joined = ",".join(h.lower().strip() for h in headers)
+    if "payee" in joined or "reference number" in joined:
+        return "credit_card"
+    return "checking"
+
+
+def parse_credit_card_row(row: dict, user_id: str) -> dict | None:
+    """Parse a BofA credit card CSV row."""
+    date_raw   = row.get("Posted Date", "").strip()
+    payee      = row.get("Payee", "").strip()
+    amount_raw = row.get("Amount", "").strip()
+
+    if not date_raw or not payee or not amount_raw:
+        return None
+
+    try:
+        transaction_date      = parse_date(date_raw)
+        amount, txn_type      = parse_amount(amount_raw)
+    except ValueError:
+        return None
+
+    return {
+        "transaction_id":   make_id(date_raw, payee, amount_raw),
+        "user_id":          user_id,
+        "transaction_date": transaction_date,
+        "amount":           round(amount, 2),
+        "currency":         "USD",
+        "merchant":         clean_merchant(payee),
+        "category":         categorize(payee),
+        "payment_mode":     detect_payment_mode(payee),
+        "transaction_type": txn_type,
+        "description":      payee,
+    }
+
+
+def parse_checking_row(row: dict, user_id: str) -> dict | None:
+    """Parse a BofA checking account CSV row."""
+    date_raw    = row.get("Date", "").strip()
+    description = row.get("Description", "").strip()
+    amount_raw  = row.get("Amount", "").strip()
+
+    if not date_raw or not description or not amount_raw:
+        return None
+
+    try:
+        transaction_date      = parse_date(date_raw)
+        amount, txn_type      = parse_amount(amount_raw)
+    except ValueError:
+        return None
+
+    return {
+        "transaction_id":   make_id(date_raw, description, amount_raw),
+        "user_id":          user_id,
+        "transaction_date": transaction_date,
+        "amount":           round(amount, 2),
+        "currency":         "USD",
+        "merchant":         clean_merchant(description),
+        "category":         categorize(description),
+        "payment_mode":     detect_payment_mode(description),
+        "transaction_type": txn_type,
+        "description":      description,
+    }
+
+
+def process_file(path: Path, user_id: str) -> list[dict]:
+    rows = []
+    with open(path, newline="", encoding="utf-8-sig") as f:
+        lines = f.readlines()
+
+    # Skip BofA metadata/summary lines at the top until we hit the real header
+    data_start = 0
+    for i, line in enumerate(lines):
+        stripped = line.strip().lower()
+        if stripped.startswith("posted date") or stripped.startswith("date,"):
+            data_start = i
+            break
+
+    reader = csv.DictReader(lines[data_start:])
+    headers = reader.fieldnames or []
+    fmt = detect_format(headers)
+    parser = parse_credit_card_row if fmt == "credit_card" else parse_checking_row
+
     skipped = 0
+    for row in reader:
+        parsed = parser(row, user_id)
+        if parsed:
+            rows.append(parsed)
+        else:
+            skipped += 1
 
-    fieldnames = [
-        "transaction_id", "user_id", "transaction_date", "amount",
-        "currency", "merchant", "category", "payment_mode",
-        "transaction_type", "description",
-    ]
+    print(f"  {path.name:<40} {fmt:<14} {len(rows):>4} transactions  ({skipped} skipped)")
+    return rows
 
-    with open(input_path, newline="", encoding="utf-8-sig") as infile, \
-         open(output_path, "w", newline="", encoding="utf-8") as outfile:
 
-        writer = csv.DictWriter(outfile, fieldnames=fieldnames)
+FIELDNAMES = [
+    "transaction_id", "user_id", "transaction_date", "amount",
+    "currency", "merchant", "category", "payment_mode",
+    "transaction_type", "description",
+]
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--input",   required=True, help="CSV file or folder containing CSV files")
+    parser.add_argument("--output",  required=True, help="Output CSV path")
+    parser.add_argument("--user_id", default="user_001", help="User identifier")
+    args = parser.parse_args()
+
+    input_path = Path(args.input)
+
+    # Collect all CSV files to process
+    if input_path.is_dir():
+        files = sorted(input_path.glob("*.csv"))
+        if not files:
+            sys.exit(f"No CSV files found in {input_path}")
+    elif input_path.is_file():
+        files = [input_path]
+    else:
+        sys.exit(f"Path not found: {input_path}")
+
+    print(f"\nProcessing {len(files)} file(s)...\n")
+
+    all_rows: list[dict] = []
+    for f in files:
+        all_rows.extend(process_file(f, args.user_id))
+
+    # Deduplicate by transaction_id (same txn may appear in overlapping statements)
+    seen: set[str] = set()
+    unique_rows: list[dict] = []
+    dupes = 0
+    for row in all_rows:
+        if row["transaction_id"] not in seen:
+            seen.add(row["transaction_id"])
+            unique_rows.append(row)
+        else:
+            dupes += 1
+
+    # Sort by date ascending
+    unique_rows.sort(key=lambda r: r["transaction_date"])
+
+    # Write output
+    output_path = Path(args.output)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(output_path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=FIELDNAMES)
         writer.writeheader()
+        writer.writerows(unique_rows)
 
-        # BofA CSVs sometimes have header metadata rows before the actual data.
-        # We skip lines until we find the real header row that contains "Date".
-        reader_lines = infile.readlines()
-        data_start = 0
-        for i, line in enumerate(reader_lines):
-            if line.strip().startswith("Date"):
-                data_start = i
-                break
+    # Summary
+    print(f"\n{'─'*55}")
+    print(f"  Total rows collected : {len(all_rows)}")
+    print(f"  Duplicates removed   : {dupes}")
+    print(f"  Unique transactions  : {len(unique_rows)}")
+    print(f"  Output written to    : {output_path}")
+    print(f"{'─'*55}\n")
 
-        reader = csv.DictReader(reader_lines[data_start:])
+    # Category breakdown
+    from collections import Counter
+    cat_counts = Counter(r["category"] for r in unique_rows if r["transaction_type"] == "debit")
+    print("  Spending by category (debits only):")
+    for cat, count in cat_counts.most_common():
+        total = sum(r["amount"] for r in unique_rows if r["category"] == cat and r["transaction_type"] == "debit")
+        print(f"    {cat:<22} {count:>4} txns   ${total:>9.2f}")
 
-        for row in reader:
-            raw_date = row.get("Date", "").strip()
-            description = row.get("Description", "").strip()
-            raw_amount = row.get("Amount", "").strip()
-
-            if not raw_date or not raw_amount or not description:
-                skipped += 1
-                continue
-
-            try:
-                amount, txn_type = parse_amount(raw_amount)
-                transaction_date = reformat_date(raw_date)
-            except (ValueError, KeyError):
-                skipped += 1
-                continue
-
-            writer.writerow({
-                "transaction_id":   make_transaction_id(raw_date, description, raw_amount),
-                "user_id":          user_id,
-                "transaction_date": transaction_date,
-                "amount":           round(amount, 2),
-                "currency":         "USD",
-                "merchant":         clean_merchant(description),
-                "category":         categorize(description),
-                "payment_mode":     detect_payment_mode(description),
-                "transaction_type": txn_type,
-                "description":      description,
-            })
-            rows_written += 1
-
-    print(f"Done. {rows_written} transactions written to {output_path}  ({skipped} rows skipped)")
+    # Preview first 5
+    print(f"\n  First 5 rows:")
+    print(f"  {'Date':<12} {'Merchant':<28} {'Category':<20} {'Amount':>8}  {'Type'}")
+    print(f"  {'─'*80}")
+    for r in unique_rows[:5]:
+        date = r["transaction_date"][:10]
+        print(f"  {date:<12} {r['merchant'][:26]:<28} {r['category']:<20} ${r['amount']:>7.2f}  {r['transaction_type']}")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--input",   required=True, help="Path to raw BofA CSV")
-    parser.add_argument("--output",  required=True, help="Path for cleaned output CSV")
-    parser.add_argument("--user_id", default="user_001", help="User identifier to tag rows with")
-    args = parser.parse_args()
-    preprocess(args.input, args.output, args.user_id)
+    main()
