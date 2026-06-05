@@ -17,11 +17,13 @@ env/
 .env
 *.env.local
 
-# Data
+# Data — never commit real bank statements
 data/
 *.parquet
-*.csv
 *.jsonl
+# Allow sample/mock CSVs but block real ones
+*.csv
+!data/raw/sample_transactions.csv
 
 # Models
 model_training/registry/*.bin
