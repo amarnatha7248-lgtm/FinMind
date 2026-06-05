@@ -1,0 +1,33 @@
+model:
+  base_model: "mistralai/Mistral-7B-Instruct-v0.2"
+  output_dir: "model_training/registry/finmind-v1"
+  max_seq_length: 2048
+
+training:
+  epochs: 3
+  batch_size: 4
+  gradient_accumulation_steps: 8
+  learning_rate: 2.0e-4
+  warmup_ratio: 0.03
+  lr_scheduler: "cosine"
+  fp16: true
+  save_steps: 500
+  eval_steps: 500
+  logging_steps: 50
+
+lora:
+  r: 16
+  lora_alpha: 32
+  target_modules: ["q_proj", "v_proj"]
+  lora_dropout: 0.05
+  bias: "none"
+  task_type: "CAUSAL_LM"
+
+data:
+  train_file: "/data/finetune/train.jsonl"
+  val_file: "/data/finetune/val.jsonl"
+  prompt_template: "finmind_instruct"
+
+wandb:
+  project: "finmind-finetune"
+  entity: "finmind-team"

@@ -1,0 +1,8 @@
+apiVersion: v2
+name: finmind
+description: FinMind — Personal AI Financial Advisor
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+maintainers:
+  - name: finmind-team

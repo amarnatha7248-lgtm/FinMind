@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+venv/
+.venv/
+env/
+
+# Env
+.env
+*.env.local
+
+# Data
+data/
+*.parquet
+*.csv
+*.jsonl
+
+# Models
+model_training/registry/*.bin
+model_training/registry/*.safetensors
+model_training/registry/adapter_*
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Logs
+*.log
+airflow/logs/
+
+# Docker
+*.override.yml

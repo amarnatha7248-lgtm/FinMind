@@ -1,0 +1,13 @@
+{
+  "fields": [
+    {"name": "transaction_id",   "type": "string",  "nullable": false},
+    {"name": "user_id",          "type": "string",  "nullable": false},
+    {"name": "transaction_date", "type": "string",  "nullable": false},
+    {"name": "amount",           "type": "double",  "nullable": false},
+    {"name": "currency",         "type": "string",  "nullable": true},
+    {"name": "merchant",         "type": "string",  "nullable": true},
+    {"name": "category",         "type": "string",  "nullable": true},
+    {"name": "payment_mode",     "type": "string",  "nullable": true},
+    {"name": "description",      "type": "string",  "nullable": true}
+  ]
+}
